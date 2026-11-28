@@ -252,7 +252,10 @@ void test_multithreaded_spsc_batch_stress() {
 
 } // namespace
 
+bool odr_helper_smoke();
+
 int main() {
+    CHECK(odr_helper_smoke());
     test_payload_limit_and_guard_raii();
     test_wrap_cancel_and_blk_sizes();
     test_large_over_64k_frame();

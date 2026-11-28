@@ -34,6 +34,19 @@ jobs:
             cc: ""
             cxx: ""
             build_type: Release
+          - name: Linux GCC ASan+UBSan
+            os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
+          - name: Linux GCC TSan
+            os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+            build_type: RelWithDebInfo
+            cxx_flags: "-fsanitize=thread -fno-omit-frame-pointer"
+            run_prefix: "setarch x86_64 -R"
 
     steps:
       - name: Checkout
@@ -46,7 +59,11 @@ jobs:
             export CC="${{ matrix.cc }}"
             export CXX="${{ matrix.cxx }}"
           fi
-          cmake -S . -B .build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          cmake_args=(-S . -B .build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }})
+          if [ -n "${{ matrix.cxx_flags }}" ]; then
+            cmake_args+=("-DCMAKE_CXX_FLAGS=${{ matrix.cxx_flags }}")
+          fi
+          cmake "${cmake_args[@]}"
 
       - name: Build
         shell: bash
@@ -54,7 +71,7 @@ jobs:
 
       - name: Run CTest
         shell: bash
-        run: ctest --test-dir .build -C ${{ matrix.build_type }} --output-on-failure
+        run: ${{ matrix.run_prefix }} ctest --test-dir .build -C ${{ matrix.build_type }} --output-on-failure
 
       - name: Benchmark Smoke Run
         if: matrix.os == 'ubuntu-latest' && matrix.cxx == 'g++' && matrix.build_type == 'Release'
