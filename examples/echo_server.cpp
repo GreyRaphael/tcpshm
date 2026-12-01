@@ -4,8 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
-#include <exception>
-#include <iguana/iguana.hpp>
+#include <iguana/pb.hpp>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -54,10 +53,8 @@ public:
     // Receive path receives MsgView directly; frame is auto-consumed on callback return.
     void on_message(auto& ch, tcpshm::MsgView msg) {
         Request req{};
-        try {
-            iguana::from_pb(req, msg.payload_str());
-        } catch (const std::exception& e) {
-            std::cout << "Parse Request failed: " << e.what() << '\n';
+        if (auto res = iguana::from_pb(req, msg.payload_str()); !res) {
+            std::cout << "Parse Request failed: " << res.error().describe() << '\n';
             return;
         }
 
@@ -78,12 +75,12 @@ public:
 
 private:
     static void write_response(auto& ch, const Response& rsp) {
-        std::string rsp_body;
-        iguana::to_pb(rsp, rsp_body);
-        if (rsp_body.size() > tcpshm::kMaxPayloadSize) return;
-        if (auto tx = ch.try_alloc(tcpshm::kFirstAppMsgType, static_cast<uint32_t>(rsp_body.size()))) {
-            tx->write_str(rsp_body);
-            tx->commit();
+        const size_t pb_sz = iguana::pb_size(rsp);
+        if (pb_sz > tcpshm::kMaxPayloadSize) return;
+        if (auto tx = ch.try_alloc(tcpshm::kFirstAppMsgType, static_cast<uint32_t>(pb_sz))) {
+            if (auto res = iguana::to_pb(rsp, tx->payload()); res) {
+                tx->commit();
+            }
         }
     }
 };

@@ -6,7 +6,7 @@
 
 当通信双方部署在同一物理主机时，切换到**共享内存模式 (`TransportKind::Shm`)** 可绕过内核网络栈，直接运行在无锁 `SpscQueue` 环形缓冲区上（Ping-Pong P50 RTT **`200 ns`** / 均值 **`194–226 ns`**，相比本地环回 TCP 快 **`31.5x–32.5x`**，流水线回显吞吐高达 **`92.6M msg/s`**）。框架在接入阶段自动执行**全非阻塞物理 SHM 探测握手**，防止跨容器或无权限环境下误用 SHM 引发崩溃。
 
-业务消息采用 **16 字节 `alignas(16)` 扩展帧头 (`FrameHeader`)**，彻底突破 64 KiB 单包限制（上限 `kMaxPayloadSize = 64 MiB - 16` 并原生保证载荷 16B SIMD 对齐），并通过零开销 RAII `WriteGuard` / `ReadGuard` / `MsgView` 安全访问。既可零拷贝收发 POD 结构体，也可搭配附带的 [`iguana`](https://github.com/qicosmos/iguana) + `std::variant` 进行 Protobuf 序列化。
+业务消息采用 **16 字节 `alignas(16)` 扩展帧头 (`FrameHeader`)**，彻底突破 64 KiB 单包限制（上限 `kMaxPayloadSize = 64 MiB - 16` 并原生保证载荷 16B SIMD 对齐），并通过零开销 RAII `WriteGuard` / `ReadGuard` / `MsgView` 安全访问。既可零拷贝收发 POD 结构体，也可搭配子模块 [`iguana`](https://github.com/GreyRaphael/iguana)（`third_party/iguana`）+ `std::variant` 进行 Protobuf 序列化。
 
 ## v2 核心架构与演进亮点
 
@@ -44,7 +44,7 @@
 ### 本地构建与测试
 
 ```bash
-git clone https://github.com/GreyRaphael/tcpshm.git
+git clone --recursive https://github.com/GreyRaphael/tcpshm.git   # 编译 examples/ 需拉取子模块
 cd tcpshm
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
@@ -132,7 +132,7 @@ your_project/
      g++ -std=c++20 -O3 -Iinclude -Ithird_party src/main.cpp -pthread -lrt -o your_app
      ```
 2. **业务代码直接包含入口头 `#include "tcpshm/tcpshm.hpp"`**：切勿在未配置 `-Ithird_party` 时直接 `#include "third_party/tcpshm/tcpshm.hpp"`，否则内部头文件会找不到路径。
-3. **核心库零第三方依赖**：`include/tcpshm/` 仅依赖 C++20 标准库与系统运行库（Linux 需链接 `-pthread -lrt`；Windows 需 `ws2_32`，MSVC 下已通过 `#pragma comment(lib, "ws2_32.lib")` 自动链接）。仓库内的 `third_party/iguana` 与 `third_party/frozen` 仅用于 `examples/` 示例，集成核心库时无需拷贝。
+3. **核心库零第三方依赖**：`include/tcpshm/` 仅依赖 C++20 标准库与系统运行库（Linux 需链接 `-pthread -lrt`；Windows 需 `ws2_32`，MSVC 下已通过 `#pragma comment(lib, "ws2_32.lib")` 自动链接）。仓库内的 `third_party/iguana` 子模块仅用于 `examples/` 示例，集成核心库时无需拷贝。
 
 ## 文档与示例
 

@@ -5,8 +5,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <exception>
-#include <iguana/iguana.hpp>
+#include <iguana/pb.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -128,9 +127,7 @@ private:
                         msg.payload_size() - sizeof(tcpshm::ConnHandle)};
 
                     Request req{};
-                    try {
-                        iguana::from_pb(req, pb_view);
-                    } catch (const std::exception&) {
+                    if (auto res = iguana::from_pb(req, pb_view); !res) {
                         return;
                     }
 
@@ -145,7 +142,9 @@ private:
                                                    ? Response{LoginResponse{0, "success"}}
                                                    : Response{LoginResponse{-1, "failure"}};
                                 out_buf.clear();
-                                iguana::to_pb(rsp, out_buf);
+                                if (auto enc = iguana::to_pb(rsp, out_buf); !enc) {
+                                    return;
+                                }
                                 const auto bytes = std::span<const std::byte>{
                                     reinterpret_cast<const std::byte*>(out_buf.data()), out_buf.size()};
                                 enqueue_frame(tx_q_, h, tcpshm::kFirstAppMsgType, bytes, true);

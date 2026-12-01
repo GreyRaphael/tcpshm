@@ -2,8 +2,7 @@
 #include "tcpshm/tcpshm.hpp"
 
 #include <chrono>
-#include <exception>
-#include <iguana/iguana.hpp>
+#include <iguana/pb.hpp>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -33,19 +32,18 @@ public:
     void on_server_msg(tcpshm::MsgView msg) {
         if (msg.type() == tcpshm::kFirstAppMsgType) {
             Response rsp{};
-            try {
-                iguana::from_pb(rsp, msg.payload_str());
-                std::visit(
-                    overload{
-                        [&](const LoginResponse& lr) {
-                            print_line("code=", lr.error_code, ",msg=", lr.error_message);
-                        },
-                        [&](const auto&) {},
-                    },
-                    rsp.message_type);
-            } catch (const std::exception& e) {
-                print_line("Parse Response failed: ", e.what());
+            if (auto res = iguana::from_pb(rsp, msg.payload_str()); !res) {
+                print_line("Parse Response failed: ", res.error().describe());
+                return;
             }
+            std::visit(
+                overload{
+                    [&](const LoginResponse& lr) {
+                        print_line("code=", lr.error_code, ",msg=", lr.error_message);
+                    },
+                    [&](const auto&) {},
+                },
+                rsp.message_type);
         }
     }
 
@@ -120,18 +118,20 @@ private:
 
     void send_login(auto& ch, const std::string& name) {
         Request req{Login{name, "123456"}};
-        std::string out;
-        iguana::to_pb(req, out);
-        if (out.size() > tcpshm::kMaxPayloadSize) {
+        const size_t pb_sz = iguana::pb_size(req);
+        if (pb_sz > tcpshm::kMaxPayloadSize) {
             print_line("Message too large!");
             return;
         }
-        auto tx = ch.try_alloc(tcpshm::kFirstAppMsgType, static_cast<uint32_t>(out.size()));
+        auto tx = ch.try_alloc(tcpshm::kFirstAppMsgType, static_cast<uint32_t>(pb_sz));
         if (!tx) {
             print_line("Send buffer full!");
             return;
         }
-        tx->write_str(out);
+        if (auto res = iguana::to_pb(req, tx->payload()); !res) {
+            print_line("Encode Request failed: ", res.error().describe());
+            return;
+        }
         tx->commit();
     }
 

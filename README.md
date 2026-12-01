@@ -6,7 +6,7 @@ When transmitting messages over raw TCP, disconnects or process crashes can leav
 
 On the same physical host, **shared memory (`TransportKind::Shm`)** switches the data plane onto lock-free `SpscQueue` ring buffers (`200 ns` P50 RTT / `194–226 ns` Avg, **`31.5x–32.5x`** lower median RTT than TCP loopback, up to **`92.6M msg/s`** pipelined echo), while preserving a unified handler model. Before enabling SHM, the server executes a **non-blocking physical SHM probe handshake** to guarantee both endpoints share physical host memory and permissions without risking crashes or stalls.
 
-User payloads are framed by a **16-byte `alignas(16)` `FrameHeader`** (supporting payloads beyond 64 KiB up to `kMaxPayloadSize = 64 MiB - 16` and 16-byte SIMD alignment) and exposed via zero-overhead RAII `WriteGuard` / `ReadGuard` / `MsgView` APIs (`std::span<std::byte>`, `write_pod`, `emplace`, `read_as<T>`). Callers can transfer raw POD structs for zero-copy efficiency or use serialization libraries such as bundled [`iguana`](https://github.com/qicosmos/iguana) with `std::variant`.
+User payloads are framed by a **16-byte `alignas(16)` `FrameHeader`** (supporting payloads beyond 64 KiB up to `kMaxPayloadSize = 64 MiB - 16` and 16-byte SIMD alignment) and exposed via zero-overhead RAII `WriteGuard` / `ReadGuard` / `MsgView` APIs (`std::span<std::byte>`, `write_pod`, `emplace`, `read_as<T>`). Callers can transfer raw POD structs for zero-copy efficiency or use serialization libraries such as [`iguana`](https://github.com/GreyRaphael/iguana) (`third_party/iguana` submodule) with `std::variant`.
 
 ## Key Features in v2
 
@@ -44,7 +44,7 @@ User payloads are framed by a **16-byte `alignas(16)` `FrameHeader`** (supportin
 ### Local Build & Test
 
 ```bash
-git clone https://github.com/GreyRaphael/tcpshm.git
+git clone --recursive https://github.com/GreyRaphael/tcpshm.git   # --recursive needed for examples/
 cd tcpshm
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
@@ -132,7 +132,7 @@ your_project/
      g++ -std=c++20 -O3 -Iinclude -Ithird_party src/main.cpp -pthread -lrt -o your_app
      ```
 2. **Include `#include "tcpshm/tcpshm.hpp"` directly** in your application code: do NOT write `#include "third_party/tcpshm/tcpshm.hpp"` without `-Ithird_party`, or internal header includes will fail to resolve.
-3. **Zero third-party dependencies for the core library**: `include/tcpshm/` relies solely on the C++20 standard library and OS runtime libraries (`-pthread -lrt` on Linux; `ws2_32` on Windows, auto-linked via `#pragma comment(lib, "ws2_32.lib")` on MSVC). Note that `third_party/iguana` and `third_party/frozen` in this repository are only used by `examples/` and do not need to be copied.
+3. **Zero third-party dependencies for the core library**: `include/tcpshm/` relies solely on the C++20 standard library and OS runtime libraries (`-pthread -lrt` on Linux; `ws2_32` on Windows, auto-linked via `#pragma comment(lib, "ws2_32.lib")` on MSVC). The `third_party/iguana` submodule is only used by `examples/` and does not need to be copied.
 
 ## Documentation & Examples
 
