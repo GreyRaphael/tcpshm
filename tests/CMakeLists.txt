@@ -1,7 +1,6 @@
 function(tcpshm_add_test target)
   add_executable(${target} ${ARGN})
   target_link_libraries(${target} PRIVATE tcpshm::tcpshm)
-  target_compile_features(${target} PRIVATE cxx_std_20)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W3)
   else()

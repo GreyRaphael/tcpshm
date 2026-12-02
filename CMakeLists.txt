@@ -14,9 +14,7 @@ add_library(tcpshm INTERFACE)
 add_library(tcpshm::tcpshm ALIAS tcpshm)
 target_compile_features(tcpshm INTERFACE cxx_std_20)
 target_include_directories(tcpshm INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-if(MSVC)
-  target_compile_options(tcpshm INTERFACE /utf-8)
-endif()
+target_compile_options(tcpshm INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(tcpshm INTERFACE
   Threads::Threads
   $<$<PLATFORM_ID:Linux>:rt>
@@ -24,7 +22,6 @@ target_link_libraries(tcpshm INTERFACE
 )
 
 if(TCPSHM_BUILD_TESTS)
-  include(CTest)
   enable_testing()
   add_subdirectory(tests)
 endif()

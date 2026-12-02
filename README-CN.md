@@ -38,7 +38,7 @@
 
 ### 环境要求
 
-* **C++20 编译器**：GCC >= 11 / Clang >= 14 / MSVC 2022+（支持 Linux / Windows；注意 `tcpshm_bench` 使用 C++20 `<format>`，开启 `TCPSHM_BUILD_BENCHMARKS=ON` 时需 GCC >= 13 / Clang >= 17 / MSVC 2022+）
+* **C++20 编译器**：GCC >= 11 / Clang >= 14 / MSVC 2022+（支持 Linux / Windows）
 * **CMake >= 3.16**
 
 ### 本地构建与测试

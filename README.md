@@ -38,7 +38,7 @@ User payloads are framed by a **16-byte `alignas(16)` `FrameHeader`** (supportin
 
 ### Requirements
 
-* **C++20 compiler**: GCC >= 11 / Clang >= 14 / MSVC 2022+ (Linux & Windows; note `tcpshm_bench` uses C++20 `<format>`, requiring GCC >= 13 / Clang >= 17 / MSVC 2022+ when `TCPSHM_BUILD_BENCHMARKS=ON`)
+* **C++20 compiler**: GCC >= 11 / Clang >= 14 / MSVC 2022+ (Linux & Windows)
 * **CMake >= 3.16**
 
 ### Local Build & Test
