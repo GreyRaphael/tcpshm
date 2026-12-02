@@ -6,12 +6,12 @@
 #include <bit>
 #include <charconv>
 #include <chrono>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <format>
-#include <iostream>
 #include <latch>
 #include <memory>
 #include <ranges>
@@ -74,10 +74,11 @@ inline void bench_check(bool cond,
                         std::string_view expr,
                         std::source_location loc = std::source_location::current()) {
     if (!cond) [[unlikely]] {
-        std::cerr << std::format("{}:{}: benchmark check failed: {}\n",
-                                 loc.file_name(),
-                                 loc.line(),
-                                 expr);
+        std::fprintf(stderr, "%s:%" PRIuLEAST32 ": benchmark check failed: %.*s\n",
+                     loc.file_name(),
+                     loc.line(),
+                     static_cast<int>(expr.size()),
+                     expr.data());
         std::exit(1);
     }
 }
@@ -201,15 +202,18 @@ struct EchoServerHandler
 struct BenchClientHandler
 {
     void on_system_error(Error err) {
-        std::cerr << std::format("[BenchClient] System error: {} (errno={})\n", err.message(), err.sys_errno);
+        const std::string_view msg = err.message();
+        std::fprintf(stderr, "[BenchClient] System error: %.*s (errno=%d)\n",
+                     static_cast<int>(msg.size()), msg.data(), err.sys_errno);
     }
 
     void on_login_reject(const detail::LoginRspMsg<BenchConfig>& rsp) {
-        std::cerr << std::format("[BenchClient] Login rejected: {}\n", rsp.error_msg);
+        std::fprintf(stderr, "[BenchClient] Login rejected: %.*s\n",
+                     static_cast<int>(sizeof(rsp.error_msg)), rsp.error_msg);
     }
 
     void on_seq_mismatch(const SeqMismatchInfo&) {
-        std::cerr << "[BenchClient] Sequence mismatch\n";
+        std::fprintf(stderr, "[BenchClient] Sequence mismatch\n");
     }
 
     void on_server_msg(MsgView msg) {
@@ -297,7 +301,12 @@ LatencyStats compute_latency_stats(std::span<uint64_t> samples_ns, uint64_t tota
 }
 
 std::string make_name(std::string_view prefix, int pid, uint32_t seq) {
-    std::string full = std::format("{}{}_{}", prefix, pid % 10000, seq);
+    std::string full;
+    full.reserve(prefix.size() + 16);
+    full.append(prefix);
+    full.append(std::to_string(pid % 10000));
+    full.push_back('_');
+    full.append(std::to_string(seq));
     bench_check(full.size() < BenchConfig::name_size, "name fits within name_size");
     return full;
 }
@@ -687,18 +696,19 @@ bool parse_i32(std::string_view sv, int& out) noexcept {
 }
 
 void print_usage(std::string_view prog) {
-    std::cout << std::format(
-        "Usage: {} [options]\n"
+    std::printf(
+        "Usage: %.*s [options]\n"
         "  --mode=all|rtt|throughput|spsc   Benchmark suite to run (default: all)\n"
         "  --iters=<N>                      Measured messages per case (default: 50000)\n"
         "  --warmup=<N>                     Warmup messages per case (default: 2000)\n"
-        "  --sizes=16,64,256,1024           Comma-separated payload sizes in bytes (8..{})\n"
+        "  --sizes=16,64,256,1024           Comma-separated payload sizes in bytes (8..%zu)\n"
         "  --pin-server=<core>              Pin server worker thread to CPU core (-1 = unpinned)\n"
         "  --pin-client=<core>              Pin client sender/worker thread to CPU core (-1 = unpinned)\n"
         "  --pin-recv=<core>                Pin SHM throughput receiver thread to CPU core (-1 = unpinned)\n"
         "  --help, -h                       Show this message\n",
-        prog,
-        BenchConfig::tcp_recv_max_bytes - sizeof(FrameHeader));
+        static_cast<int>(prog.size()),
+        prog.data(),
+        static_cast<size_t>(BenchConfig::tcp_recv_max_bytes - sizeof(FrameHeader)));
 }
 
 bool parse_args(int argc, char** argv, BenchOptions& opts) {
@@ -722,9 +732,9 @@ bool parse_args(int argc, char** argv, BenchOptions& opts) {
         } else if (arg.starts_with("--sizes=")) {
             opts.sizes.clear();
             auto list_sv = arg.substr(8);
-            for (auto part : list_sv | std::views::split(',')) {
-                std::string_view token{std::to_address(part.begin()),
-                                       static_cast<size_t>(std::ranges::distance(part))};
+            while (true) {
+                const size_t comma = list_sv.find(',');
+                const std::string_view token = list_sv.substr(0, comma);
                 uint32_t sz = 0;
                 if (!parse_u32(token, sz) || sz < sizeof(uint64_t) ||
                     sz > kMaxPayloadSize ||
@@ -732,6 +742,8 @@ bool parse_args(int argc, char** argv, BenchOptions& opts) {
                     return false;
                 }
                 opts.sizes.push_back(sz);
+                if (comma == std::string_view::npos) break;
+                list_sv.remove_prefix(comma + 1);
             }
             if (opts.sizes.empty()) return false;
         } else if (arg.starts_with("--pin-server=")) {
@@ -757,14 +769,15 @@ int main(int argc, char** argv) {
     }
 
     const std::string dir = (std::filesystem::temp_directory_path() /
-                             std::format("tcpshm_v2_bench_{}", current_pid()))
+                             ("tcpshm_v2_bench_" + std::to_string(current_pid())))
                                 .string();
     CleanupGuard guard{dir, {}};
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
 
-    std::cout << std::format(
-        "tcpshm v2.1 C++20 (16B Header) Benchmark | iters={} | warmup={} | ShmQueue={} KiB | TcpQueue={} KiB | pin(srv={}, cli={}, recv={})\n",
+    std::printf(
+        "tcpshm v2.1 C++20 (16B Header) Benchmark | iters=%" PRIu32 " | warmup=%" PRIu32
+        " | ShmQueue=%" PRIu32 " KiB | TcpQueue=%" PRIu32 " KiB | pin(srv=%d, cli=%d, recv=%d)\n",
         opts.iters,
         opts.warmup,
         BenchConfig::shm_queue_bytes / 1024u,
@@ -776,80 +789,83 @@ int main(int argc, char** argv) {
     uint32_t run_id = 1;
 
     if (opts.mode == BenchMode::All || opts.mode == BenchMode::Spsc) {
-        std::cout << "\n[1] SpscQueue Raw SPSC Throughput (2 threads, 1-way)\n";
-        std::cout << std::format("{:<12} {:<8} {:>14} {:>12} {:>12}\n",
-                                 "Variant", "Bytes", "Msg/sec", "MB/sec", "ns/msg");
-        std::cout << std::string(62, '-') << '\n';
+        std::printf("\n[1] SpscQueue Raw SPSC Throughput (2 threads, 1-way)\n");
+        std::printf("%-12s %-8s %14s %12s %12s\n",
+                    "Variant", "Bytes", "Msg/sec", "MB/sec", "ns/msg");
+        std::printf("%s\n", std::string(62, '-').c_str());
         for (uint32_t sz : opts.sizes) {
             auto st1 = run_spsc_case(false, sz, opts.warmup, opts.iters, opts.pin_server, opts.pin_client);
-            std::cout << std::format("{:<12} {:<8} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "1-by-1", sz, st1.msg_per_sec, st1.mb_per_sec, st1.ns_per_msg);
+            std::printf("%-12s %-8" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "1-by-1", sz, st1.msg_per_sec, st1.mb_per_sec, st1.ns_per_msg);
 
             auto st_b = run_spsc_case(true, sz, opts.warmup, opts.iters, opts.pin_server, opts.pin_client);
-            std::cout << std::format("{:<12} {:<8} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "Batch-32", sz, st_b.msg_per_sec, st_b.mb_per_sec, st_b.ns_per_msg);
+            std::printf("%-12s %-8" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "Batch-32", sz, st_b.msg_per_sec, st_b.mb_per_sec, st_b.ns_per_msg);
         }
     }
 
     if (opts.mode == BenchMode::All || opts.mode == BenchMode::Rtt) {
-        std::cout << "\n[2] Ping-Pong Round-Trip Latency (RTT, 1-in-flight)\n";
-        std::cout << std::format("{:<10} {:>7} {:>9} {:>9} {:>9} {:>9} {:>9} {:>10} {:>12}\n",
-                                 "Mode", "Bytes", "Avg(ns)", "Min(ns)", "P50(ns)", "P99(ns)", "P99.9", "Max(ns)", "Msg/sec");
-        std::cout << std::string(92, '-') << '\n';
+        std::printf("\n[2] Ping-Pong Round-Trip Latency (RTT, 1-in-flight)\n");
+        std::printf("%-10s %7s %9s %9s %9s %9s %9s %10s %12s\n",
+                    "Mode", "Bytes", "Avg(ns)", "Min(ns)", "P50(ns)", "P99(ns)", "P99.9", "Max(ns)", "Msg/sec");
+        std::printf("%s\n", std::string(92, '-').c_str());
         for (uint32_t sz : opts.sizes) {
             auto tcp_busy = run_rtt_case<BusyPoller>(dir, guard, run_id++, false, sz,
                                                      opts.warmup, opts.iters, opts.pin_server, opts.pin_client);
-            std::cout << std::format("{:<10} {:>7} {:>9} {:>9} {:>9} {:>9} {:>9} {:>10} {:>12.0f}\n",
-                                     "TCP-Busy", sz, tcp_busy.avg_ns, tcp_busy.min_ns, tcp_busy.p50_ns,
-                                     tcp_busy.p99_ns, tcp_busy.p999_ns, tcp_busy.max_ns, tcp_busy.msg_per_sec);
+            std::printf("%-10s %7" PRIu32 " %9" PRIu64 " %9" PRIu64 " %9" PRIu64
+                        " %9" PRIu64 " %9" PRIu64 " %10" PRIu64 " %12.0f\n",
+                        "TCP-Busy", sz, tcp_busy.avg_ns, tcp_busy.min_ns, tcp_busy.p50_ns,
+                        tcp_busy.p99_ns, tcp_busy.p999_ns, tcp_busy.max_ns, tcp_busy.msg_per_sec);
 
 #ifdef __linux__
             auto tcp_ep = run_rtt_case<EpollPoller>(dir, guard, run_id++, false, sz,
                                                     opts.warmup, opts.iters, opts.pin_server, opts.pin_client);
-            std::cout << std::format("{:<10} {:>7} {:>9} {:>9} {:>9} {:>9} {:>9} {:>10} {:>12.0f}\n",
-                                     "TCP-Epoll", sz, tcp_ep.avg_ns, tcp_ep.min_ns, tcp_ep.p50_ns,
-                                     tcp_ep.p99_ns, tcp_ep.p999_ns, tcp_ep.max_ns, tcp_ep.msg_per_sec);
+            std::printf("%-10s %7" PRIu32 " %9" PRIu64 " %9" PRIu64 " %9" PRIu64
+                        " %9" PRIu64 " %9" PRIu64 " %10" PRIu64 " %12.0f\n",
+                        "TCP-Epoll", sz, tcp_ep.avg_ns, tcp_ep.min_ns, tcp_ep.p50_ns,
+                        tcp_ep.p99_ns, tcp_ep.p999_ns, tcp_ep.max_ns, tcp_ep.msg_per_sec);
 #endif
 
             auto shm = run_rtt_case<BusyPoller>(dir, guard, run_id++, true, sz,
                                                 opts.warmup, opts.iters, opts.pin_server, opts.pin_client);
-            std::cout << std::format("{:<10} {:>7} {:>9} {:>9} {:>9} {:>9} {:>9} {:>10} {:>12.0f}\n",
-                                     "SHM", sz, shm.avg_ns, shm.min_ns, shm.p50_ns, shm.p99_ns,
-                                     shm.p999_ns, shm.max_ns, shm.msg_per_sec);
+            std::printf("%-10s %7" PRIu32 " %9" PRIu64 " %9" PRIu64 " %9" PRIu64
+                        " %9" PRIu64 " %9" PRIu64 " %10" PRIu64 " %12.0f\n",
+                        "SHM", sz, shm.avg_ns, shm.min_ns, shm.p50_ns, shm.p99_ns,
+                        shm.p999_ns, shm.max_ns, shm.msg_per_sec);
 
             const double speedup = static_cast<double>(tcp_busy.p50_ns) /
                                    static_cast<double>(std::max<uint64_t>(shm.p50_ns, 1u));
-            std::cout << std::format("  -> {}B P50 RTT speedup (TCP-Busy/SHM): {:.2f}x\n", sz, speedup);
+            std::printf("  -> %" PRIu32 "B P50 RTT speedup (TCP-Busy/SHM): %.2fx\n", sz, speedup);
         }
     }
 
     if (opts.mode == BenchMode::All || opts.mode == BenchMode::Throughput) {
-        std::cout << "\n[3] Pipelined Echo Throughput\n";
-        std::cout << std::format("{:<11} {:>7} {:>14} {:>12} {:>12}\n",
-                                 "Mode", "Bytes", "Msg/sec", "MB/sec", "ns/msg");
-        std::cout << std::string(60, '-') << '\n';
+        std::printf("\n[3] Pipelined Echo Throughput\n");
+        std::printf("%-11s %7s %14s %12s %12s\n",
+                    "Mode", "Bytes", "Msg/sec", "MB/sec", "ns/msg");
+        std::printf("%s\n", std::string(60, '-').c_str());
         for (uint32_t sz : opts.sizes) {
             auto tcp_busy = run_throughput_case<BusyPoller>(dir, guard, run_id++, false, true, sz,
                                                             opts.warmup, opts.iters, opts.pin_server, opts.pin_client, opts.pin_recv);
-            std::cout << std::format("{:<11} {:>7} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "TCP-Busy", sz, tcp_busy.msg_per_sec, tcp_busy.mb_per_sec, tcp_busy.ns_per_msg);
+            std::printf("%-11s %7" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "TCP-Busy", sz, tcp_busy.msg_per_sec, tcp_busy.mb_per_sec, tcp_busy.ns_per_msg);
 
 #ifdef __linux__
             auto tcp_ep = run_throughput_case<EpollPoller>(dir, guard, run_id++, false, true, sz,
                                                            opts.warmup, opts.iters, opts.pin_server, opts.pin_client, opts.pin_recv);
-            std::cout << std::format("{:<11} {:>7} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "TCP-Epoll", sz, tcp_ep.msg_per_sec, tcp_ep.mb_per_sec, tcp_ep.ns_per_msg);
+            std::printf("%-11s %7" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "TCP-Epoll", sz, tcp_ep.msg_per_sec, tcp_ep.mb_per_sec, tcp_ep.ns_per_msg);
 #endif
 
             auto shm_1 = run_throughput_case<BusyPoller>(dir, guard, run_id++, true, false, sz,
                                                          opts.warmup, opts.iters, opts.pin_server, opts.pin_client, opts.pin_recv);
-            std::cout << std::format("{:<11} {:>7} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "SHM-1by1", sz, shm_1.msg_per_sec, shm_1.mb_per_sec, shm_1.ns_per_msg);
+            std::printf("%-11s %7" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "SHM-1by1", sz, shm_1.msg_per_sec, shm_1.mb_per_sec, shm_1.ns_per_msg);
 
             auto shm_b = run_throughput_case<BusyPoller>(dir, guard, run_id++, true, true, sz,
                                                          opts.warmup, opts.iters, opts.pin_server, opts.pin_client, opts.pin_recv);
-            std::cout << std::format("{:<11} {:>7} {:>14.0f} {:>12.2f} {:>12.1f}\n",
-                                     "SHM-Batch", sz, shm_b.msg_per_sec, shm_b.mb_per_sec, shm_b.ns_per_msg);
+            std::printf("%-11s %7" PRIu32 " %14.0f %12.2f %12.1f\n",
+                        "SHM-Batch", sz, shm_b.msg_per_sec, shm_b.mb_per_sec, shm_b.ns_per_msg);
         }
     }
 
