@@ -39,7 +39,7 @@
 ### 环境要求
 
 * **C++20 编译器**：GCC >= 11 / Clang >= 14 / MSVC 2022+（支持 Linux / Windows）
-* **CMake >= 3.16**
+* **CMake >= 3.20**
 
 ### 本地构建与测试
 
@@ -75,7 +75,7 @@ include(FetchContent)
 FetchContent_Declare(
   tcpshm
   GIT_REPOSITORY https://github.com/GreyRaphael/tcpshm.git
-  GIT_TAG v2.1.1
+  GIT_TAG v2.1.2
 )
 FetchContent_MakeAvailable(tcpshm)
 target_link_libraries(your_app PRIVATE tcpshm::tcpshm)

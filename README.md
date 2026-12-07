@@ -39,7 +39,7 @@ User payloads are framed by a **16-byte `alignas(16)` `FrameHeader`** (supportin
 ### Requirements
 
 * **C++20 compiler**: GCC >= 11 / Clang >= 14 / MSVC 2022+ (Linux & Windows)
-* **CMake >= 3.16**
+* **CMake >= 3.20**
 
 ### Local Build & Test
 
@@ -75,7 +75,7 @@ include(FetchContent)
 FetchContent_Declare(
   tcpshm
   GIT_REPOSITORY https://github.com/GreyRaphael/tcpshm.git
-  GIT_TAG v2.1.1
+  GIT_TAG v2.1.2
 )
 FetchContent_MakeAvailable(tcpshm)
 target_link_libraries(your_app PRIVATE tcpshm::tcpshm)
